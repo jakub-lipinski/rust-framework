@@ -35,7 +35,8 @@ pub(crate) use laravel_database::crypt::*;
 pub use laravel_database::crypt::{__KeepCiphertext, __decrypt_json, __encrypt_json, __same_json};
 #[doc(inline)]
 pub use laravel_database::crypt::{
-    Cipher, DecryptError, EncryptError, Encrypter, KeyError, decrypt, decrypt_string, encrypt, encrypt_string,
+    Cipher, DecryptError, EncryptError, Encrypter, KeyError, decrypt, decrypt_bytes, decrypt_string, encrypt,
+    encrypt_bytes, encrypt_string,
 };
 #[cfg(feature = "database")]
 #[doc(inline)]
@@ -59,6 +60,20 @@ mod tests {
             let expected = vec!["Taylor".to_owned(), "Abigail".to_owned()];
             assert_eq!(decrypt::<Vec<String>>(&borrowed).unwrap(), expected);
             assert_eq!(decrypt::<Vec<String>>(&owned).unwrap(), expected);
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn application_encryption_round_trips_bytes() {
+        let app = crate::Application::configure()
+            .replace_env(crate::config::Env::default())
+            .with_config(|config, _| config.app.key = Some(Encrypter::generate_key(Cipher::Aes256Cbc)))
+            .create();
+
+        app.scope(async || {
+            let payload = encrypt_bytes(&[0x00, 0xff, 0xfe]).unwrap();
+            assert_eq!(decrypt_bytes(&payload).unwrap(), [0x00, 0xff, 0xfe]);
         })
         .await;
     }

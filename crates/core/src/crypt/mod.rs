@@ -87,6 +87,41 @@ pub fn decrypt<T: DeserializeOwned>(payload: &str) -> crate::Result<T> {
         .decrypt(payload)?)
 }
 
+/// Encrypts bytes with the application's key, as [`Encrypter::encrypt_bytes`] does.
+///
+/// # Errors
+///
+/// Fails when the application has no valid key, or when the operating system can't provide
+/// random bytes.
+///
+/// # Panics
+///
+/// Panics outside of the application. See [`Context`].
+#[track_caller]
+pub fn encrypt_bytes(value: &[u8]) -> crate::Result<String> {
+    Ok(Context::expect("laravel::crypt::encrypt_bytes()")
+        .encrypter()?
+        .encrypt_bytes(value)?)
+}
+
+/// Decrypts bytes encrypted with [`encrypt_bytes`] or [`encrypt_string`], trying the current key,
+/// then each previous key.
+///
+/// # Errors
+///
+/// Fails when the application has no valid key, or when the payload can't be decrypted, as
+/// [`Encrypter::decrypt_bytes`] describes.
+///
+/// # Panics
+///
+/// Panics outside of the application. See [`Context`].
+#[track_caller]
+pub fn decrypt_bytes(payload: &str) -> crate::Result<Vec<u8>> {
+    Ok(Context::expect("laravel::crypt::decrypt_bytes()")
+        .encrypter()?
+        .decrypt_bytes(payload)?)
+}
+
 /// The cipher that an [`Encrypter`] uses, which `APP_CIPHER` sets. The default is AES-256-CBC.
 ///
 /// A `Cipher` parses from its [name](Self::name) in any case, and displays in upper case, such as
@@ -312,10 +347,16 @@ impl Encrypter {
     ///
     /// Fails for the same reasons as [`Encrypter::decrypt_string`], and when the value isn't a `T`.
     pub fn decrypt<T: DeserializeOwned>(&self, payload: &str) -> Result<T, DecryptError> {
-        serde_json::from_slice(&self.decrypt_bytes(payload)?.0).map_err(|_| DecryptError::Failed)
+        serde_json::from_slice(&self.decrypt_with_key(payload)?.0).map_err(|_| DecryptError::Failed)
     }
 
-    fn encrypt_bytes(&self, plaintext: &[u8]) -> Result<String, EncryptError> {
+    /// Encrypts bytes. Use it for binary data, such as a value that Laravel PHP encrypts with
+    /// `encryptString`, which may not be UTF-8 text.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the operating system can't provide random bytes.
+    pub fn encrypt_bytes(&self, plaintext: &[u8]) -> Result<String, EncryptError> {
         let iv = random_bytes(self.cipher.iv_size())?;
 
         let (ciphertext, tag) = match self.cipher {
@@ -343,8 +384,18 @@ impl Encrypter {
         .encode())
     }
 
+    /// Decrypts bytes encrypted with [`encrypt_bytes`](Self::encrypt_bytes) or
+    /// [`encrypt_string`](Self::encrypt_string), trying the current key, then each previous key.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the payload is invalid, was tampered with, or was encrypted with another key.
+    pub fn decrypt_bytes(&self, payload: &str) -> Result<Vec<u8>, DecryptError> {
+        self.decrypt_with_key(payload).map(|(plaintext, _)| plaintext)
+    }
+
     /// The plaintext, with the position of the key that decrypted it.
-    fn decrypt_bytes(&self, payload: &str) -> Result<(Vec<u8>, usize), DecryptError> {
+    fn decrypt_with_key(&self, payload: &str) -> Result<(Vec<u8>, usize), DecryptError> {
         let payload = Payload::decode(payload)?;
 
         let iv = BASE64.decode(&payload.iv).map_err(|_| DecryptError::InvalidPayload)?;
@@ -421,7 +472,7 @@ pub trait EncrypterInternals {
 
 impl EncrypterInternals for Encrypter {
     fn decrypt_string_with_key(&self, payload: &str) -> Result<(String, usize), DecryptError> {
-        let (bytes, key) = self.decrypt_bytes(payload)?;
+        let (bytes, key) = self.decrypt_with_key(payload)?;
 
         Ok((String::from_utf8(bytes).map_err(|_| DecryptError::Failed)?, key))
     }

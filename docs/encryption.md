@@ -151,6 +151,8 @@ if let Some(encrypted) = &user.github_token {
 }
 ```
 
+For binary data, use `encrypt_bytes` and `decrypt_bytes`. They produce and read the same payloads as `encrypt_string` and `decrypt_string`, without requiring UTF-8 text, so they also decrypt binary values that a Laravel PHP application encrypted with `Crypt::encryptString`.
+
 <a name="encrypting-model-columns"></a>
 ## Encrypting model columns
 

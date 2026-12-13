@@ -5,11 +5,15 @@ use rstest::rstest;
 use super::*;
 
 const PLAINTEXT: &str = "Hello from Laravel, with ünïcödé & </script>";
+/// A PNG signature followed by bytes that aren't UTF-8.
+const BINARY: &[u8] = b"\x89PNG\r\n\x1a\n\x00\xff\xfe";
 
 const LARAVEL_AES_256_CBC: &str = "eyJpdiI6Inl5QmRvUE4wQnN0VW9vOUR1TUloRGc9PSIsInZhbHVlIjoiQzZxQktOa1hrVE5TWEl4YUVCdWlPM2d1cW0xbCszeWpTbHJEMjFNVldXK1lxZXhCSXJMaFNIOTYvdVI3bWY5cERlclBna0p0NXpMS2Z5UjN4d25wTGc9PSIsIm1hYyI6ImU2NGI2ODEzMGU5YWU1MjFhZGEwNDdlZmEyOGQwYmEwOWYyMzgyNzllYmY4NjMyYjNiN2Q1ODFiNGNhYmRjYTgiLCJ0YWciOiIifQ==";
 const LARAVEL_AES_128_CBC: &str = "eyJpdiI6InErUHA2aGU2NmpuUHJRdUJWUkFWVEE9PSIsInZhbHVlIjoiREwxWmhFdlcyTHpjWWl0V2wrN3RHNXpLcDh5VU9SQXJXeE9qejk0QjZPZDRJV1BnYU95bzZLcFd3Nm9nNTZ0WjBsS0FGTTBma05Jdi9UcHhQRUNmc2c9PSIsIm1hYyI6IjVhNGJiMWZiNzZjMDUzZDA5YTJiZjJhYzkxZjQ5NGQ2NzE4ZjU1M2FjOGMwYTMzNmJlNDI3NDQzMTE4YTdmMDAiLCJ0YWciOiIifQ==";
 const LARAVEL_AES_256_GCM: &str = "eyJpdiI6Ii9RY3hCVEtpM0htVFZWVGoiLCJ2YWx1ZSI6ImJUZ0t0a1NtR2ZwbmxJS0RhTExGRUp3SHBtSW5wZXY2Z2tmdmE5OFZCalhUNTNMUURTTFhheVBFL2pnLzE2a1YiLCJtYWMiOiIiLCJ0YWciOiJ2MThIdWVVSXBsaE1oZldyaWFhUFdnPT0ifQ==";
 const LARAVEL_AES_128_GCM: &str = "eyJpdiI6ImpiaVJmaVVvMWhoNzQyN3EiLCJ2YWx1ZSI6IkxGTlhGSDdvc2RLQWFjenRSTktCSm9ZRXhGRENTaTNJZXI1K3J5ay9wNVdjVFRubmlUMEVYTHhOTlJ1ckJWY00iLCJtYWMiOiIiLCJ0YWciOiJrS3luYk11UmVRY3V6NGw1VHZXakhBPT0ifQ==";
+/// [`BINARY`], encrypted by Laravel PHP's `encryptString` with AES-256-CBC.
+const LARAVEL_BINARY: &str = "eyJpdiI6Ink2dEgweUdRUyttNVB5V0xqWFJvU1E9PSIsInZhbHVlIjoiRyt2NHpYWWhBSU9jMVdiVjJQVXBtZz09IiwibWFjIjoiNTcyYTIxNDA0ZWI3MWIxZDViMjcwMGJlNjY5OGY1OGM1YjZmNjY0YmQ0ZTVkZmE3M2FmYjc4OGFjNGVkYWZjZSIsInRhZyI6IiJ9";
 /// `rotated`, encrypted with the key `[9; 32]`.
 const LARAVEL_PREVIOUS_KEY: &str = "eyJpdiI6IjRnd0dxVjl6djRSN1ZOQzEvRGhOK3c9PSIsInZhbHVlIjoiUE1TS1VDRGZvTXMybjFnd2JkSU00QT09IiwibWFjIjoiMjY0YjcxNzc2YjkwMDJkNjYxNmI1MWU5ZDc1MDE1Yjg1ZWNjMzZiNDM2MmI0NWZkMGM0ODNlMTAwNDFmZWVlYiIsInRhZyI6IiJ9";
 
@@ -33,6 +37,24 @@ fn tamper(payload: &str, change: impl FnOnce(&mut Vec<u8>)) -> String {
 #[case::aes_128_gcm(Cipher::Aes128Gcm, LARAVEL_AES_128_GCM)]
 fn decrypts_laravel_payloads(#[case] cipher: Cipher, #[case] payload: &str) {
     assert_eq!(encrypter(cipher).decrypt_string(payload).as_deref(), Ok(PLAINTEXT));
+}
+
+#[test]
+fn decrypts_binary_laravel_payloads_as_bytes() {
+    let encrypter = encrypter(Cipher::Aes256Cbc);
+
+    assert_eq!(encrypter.decrypt_bytes(LARAVEL_BINARY).as_deref(), Ok(BINARY));
+    assert_eq!(encrypter.decrypt_string(LARAVEL_BINARY), Err(DecryptError::Failed));
+}
+
+#[rstest]
+fn round_trips_bytes_that_arent_utf8(
+    #[values(Cipher::Aes128Cbc, Cipher::Aes256Cbc, Cipher::Aes128Gcm, Cipher::Aes256Gcm)] cipher: Cipher,
+) {
+    let encrypter = encrypter(cipher);
+    let payload = encrypter.encrypt_bytes(BINARY).unwrap();
+
+    assert_eq!(encrypter.decrypt_bytes(&payload).as_deref(), Ok(BINARY));
 }
 
 #[rstest]
@@ -97,6 +119,20 @@ fn decrypts_with_the_current_and_previous_keys_after_rotating() {
 
     assert_eq!(encrypter.decrypt_string(LARAVEL_PREVIOUS_KEY).as_deref(), Ok("rotated"));
     assert_eq!(encrypter.decrypt_string(LARAVEL_AES_256_CBC).as_deref(), Ok(PLAINTEXT));
+}
+
+#[test]
+fn decrypts_bytes_with_the_current_and_previous_keys_after_rotating() {
+    let encrypter = Encrypter::from_config(&rotated_app()).unwrap();
+    let previous = Encrypter::new([9; 32], Cipher::Aes256Cbc).unwrap();
+
+    assert_eq!(
+        encrypter
+            .decrypt_bytes(&previous.encrypt_bytes(BINARY).unwrap())
+            .as_deref(),
+        Ok(BINARY)
+    );
+    assert_eq!(encrypter.decrypt_bytes(LARAVEL_BINARY).as_deref(), Ok(BINARY));
 }
 
 #[test]
