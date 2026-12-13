@@ -94,7 +94,8 @@ pub struct ForeignKey {
     pub foreign_schema: String,
     /// The referenced table.
     pub foreign_table: String,
-    /// The referenced columns, in the same order as [`Self::columns`].
+    /// The referenced columns, in the same order as [`Self::columns`]. On SQLite, a key that leaves
+    /// them out references the parent's primary key, and it is empty when that key doesn't match.
     pub foreign_columns: Vec<String>,
     /// What happens to a row when the row it references changes its key.
     pub on_update: ReferentialAction,
@@ -338,12 +339,18 @@ impl<'a> Schema<'a> {
                     )
                     .bind(table.schema.clone())
                     .bind(table.name.clone()),
-                // SQLite numbers a table's foreign keys from the last one declared...
+                // SQLite numbers a table's foreign keys from the last one declared... A key that
+                // leaves out the parent's columns references its primary key, in the key's order.
                 Driver::Sqlite => on
                     .query(
                         "select null as name, group_concat(\"from\", ',') as columns, ?2 as foreign_schema, \
-                         \"table\" as foreign_table, group_concat(\"to\", ',') as foreign_columns, on_update, on_delete \
-                         from (select * from pragma_foreign_key_list(?1, ?2) order by id desc, seq) \
+                         \"table\" as foreign_table, case when count(target) = count(*) \
+                         and coalesce(max(parent_keys), count(*)) = count(*) then group_concat(target, ',') end \
+                         as foreign_columns, on_update, on_delete \
+                         from (select f.*, coalesce(f.\"to\", p.name) as target, case when f.\"to\" is null then \
+                         (select count(*) from pragma_table_info(f.\"table\", ?2) where pk > 0) end as parent_keys \
+                         from pragma_foreign_key_list(?1, ?2) f left join pragma_table_info(f.\"table\", ?2) p \
+                         on f.\"to\" is null and p.pk = f.seq + 1 order by f.id desc, f.seq) \
                          group by id, \"table\", on_update, on_delete order by id desc"
                             .into(),
                     )
@@ -701,7 +708,9 @@ fn foreign_key(row: &Row) -> Result<ForeignKey> {
         columns: list("columns")?,
         foreign_schema: row.try_get("foreign_schema")?,
         foreign_table: row.try_get("foreign_table")?,
-        foreign_columns: list("foreign_columns")?,
+        foreign_columns: row
+            .try_get::<Option<String>>("foreign_columns")?
+            .map_or_else(Vec::new, |columns| columns.split(',').map(str::to_owned).collect()),
         on_update: action("on_update")?,
         on_delete: action("on_delete")?,
     })

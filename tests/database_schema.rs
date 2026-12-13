@@ -1269,6 +1269,52 @@ async fn sqlite_lists_a_virtual_table_without_its_shadow_tables() -> laravel::Re
     Ok(())
 }
 
+/// A SQLite foreign key that leaves out the parent's columns references its primary key.
+#[tokio::test]
+async fn sqlite_reads_foreign_keys_that_leave_out_the_parent_columns() -> laravel::Result<()> {
+    let db = sqlite();
+    db.query(
+        "create table users (id integer primary key, email text unique); \
+         create table pairs (a integer, b integer, primary key (b, a)); \
+         create table entries (id integer, title text); \
+         create table posts (\
+             author_id integer references users, \
+             editor_email text references users (email), \
+             missing_id integer references missing, \
+             pair_id integer references pairs, \
+             entry_id integer references entries, \
+             a integer, b integer, foreign key (a, b) references pairs)",
+    )
+    .unprepared()
+    .await?;
+
+    let keys: Vec<(Vec<String>, Vec<String>)> = db
+        .schema()
+        .foreign_keys("posts")
+        .await?
+        .into_iter()
+        .map(|key| (key.columns, key.foreign_columns))
+        .collect();
+    let key = |columns: &[&str], foreign: &[&str]| {
+        (
+            columns.iter().map(|&column| column.to_owned()).collect::<Vec<_>>(),
+            foreign.iter().map(|&column| column.to_owned()).collect::<Vec<_>>(),
+        )
+    };
+    assert_eq!(
+        keys,
+        [
+            key(&["author_id"], &["id"]),
+            key(&["editor_email"], &["email"]),
+            key(&["missing_id"], &[]),
+            key(&["pair_id"], &[]),
+            key(&["entry_id"], &[]),
+            key(&["a", "b"], &["b", "a"]),
+        ]
+    );
+    Ok(())
+}
+
 /// A rebuild keeps what the table had besides its definition: the views that select from it, the
 /// keys its `autoincrement` sequence handed out, and a primary key on the column it changes.
 #[tokio::test]
