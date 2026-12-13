@@ -50,3 +50,4 @@ Pass the same condition to `with_count_where` to count matching posts without lo
 * `fresh` and `refresh` read from the write connection so a lagging replica can't return stale data after a write. [#1094](https://github.com/laravel/rust-framework/pull/1094)
 * Routes now match by HTTP method, so a static path for one method no longer hides a parameterized route for another. `HEAD` requests can reach the corresponding `GET` route. [#1000](https://github.com/laravel/rust-framework/pull/1000), [#1036](https://github.com/laravel/rust-framework/pull/1036)
 * `Inertia::back()` ignores cross-origin referrers. [#1012](https://github.com/laravel/rust-framework/pull/1012)
+* `Schema::foreign_keys` reads a SQLite foreign key that leaves out its parent columns as referencing the parent's primary key, instead of failing for the whole table. [#1157](https://github.com/laravel/rust-framework/pull/1157)
