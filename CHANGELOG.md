@@ -36,6 +36,7 @@ Pass the same condition to `with_count_where` to count matching posts without lo
 * `Disk::path` returns the filesystem path of a file on a local disk. [#698](https://github.com/laravel/rust-framework/pull/698)
 * `#[derive(laravel::Enum)]` exposes `VARIANTS` in declaration order. [#439](https://github.com/laravel/rust-framework/pull/439)
 * Packages can [register additional service providers](docs/packages.md#registering-additional-providers) without asking applications to register each one. [#976](https://github.com/laravel/rust-framework/pull/976)
+* [`crypt::encrypt_bytes` and `crypt::decrypt_bytes`](docs/encryption.md#encrypting-other-types) encrypt binary data, including values that Laravel PHP encrypts with `Crypt::encryptString`. [#1158](https://github.com/laravel/rust-framework/pull/1158)
 
 ### Changed
 
